@@ -6,18 +6,19 @@ from tkinter import ttk, filedialog, messagebox
 from matplotlib.backends.backend_tkagg import FigureCanvasTkAgg
 from matplotlib.figure import Figure
 from .orchestrator import FlowOrchestrator
-from .ppa_table import PPA_COLUMNS, PPA_ROWS, blank_table, parse_stage_column, to_float_or_none
+from .ppa_table import PPA_COLUMNS, PPA_ROWS, TOTAL_POWER_ROWS, blank_table, parse_stage_column, to_float_or_none
 
 CURRENT_GRAPH_SOURCE = 'Current Table'
 
 class App(tk.Tk):
-    def __init__(self):
+    def __init__(self, config_path: Path):
         super().__init__()
-        self.title('CISC RTL-to-GDSII Python Orchestrator')
-        self.geometry('1400x850')
         base = Path(__file__).resolve().parents[1]
-        self.config_path = base / 'configs' / 'flow_config.json'
-        self.orch = FlowOrchestrator(self.config_path, base / 'runs' / 'flow_cycles.sqlite')
+        self.config_path = Path(config_path).resolve()
+        # One cycle DB per design config, e.g. runs/cisc.sqlite
+        self.orch = FlowOrchestrator(self.config_path, base / 'runs' / f'{self.config_path.stem}.sqlite')
+        self.title(self.orch.design.window_title)
+        self.geometry('1400x850')
         self.stage_order = [s.name for s in self.orch.stages()]
         self.stage_results = {}
         self.issue_sections = {}
@@ -256,7 +257,7 @@ class App(tk.Tk):
         self.graph_right_list = self._metric_listbox(ctrl, row=1, column=3)
         # Practical default: left = total powers, right = cell area.
         for i, row_name in enumerate(PPA_ROWS):
-            if row_name in ('Total_Power_func_0p78v[uW]', 'Total_Power_func_0p85v[uW]', 'Total_Power_func_1p05v[uW]'):
+            if row_name in TOTAL_POWER_ROWS:
                 self.graph_left_list.selection_set(i)
             if row_name == 'Cell_Area[um2]':
                 self.graph_right_list.selection_set(i)
@@ -702,7 +703,7 @@ class App(tk.Tk):
         """Populate the PPA table from report files already present under Project Root.
 
         This does not parse logs and does not change stage PASS/FAIL status. It
-        only reads deterministic report paths defined in cisc_flow.ppa_table.
+        only reads deterministic report paths defined in edaflow.ppa_table.
         """
         self.orch.set_root(self.root_var.get())
         self.current_cycle_id = 'reports_' + time.strftime('%Y%m%d_%H%M%S')
@@ -854,5 +855,11 @@ class App(tk.Tk):
         self.export_selected_cycle_csv()
 
 
-def main():
-    App().mainloop()
+def main(argv=None):
+    import argparse
+    base = Path(__file__).resolve().parents[1]
+    ap = argparse.ArgumentParser(description='Tkinter GUI for a Synopsys RTL-to-GDSII flow.')
+    ap.add_argument('-c', '--config', type=Path, default=base / 'configs' / 'cisc.json',
+                    help='flow config JSON (default: configs/cisc.json)')
+    args = ap.parse_args(argv)
+    App(args.config).mainloop()

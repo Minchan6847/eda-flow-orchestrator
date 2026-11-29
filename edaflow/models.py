@@ -16,6 +16,8 @@ class Stage:
     fail_on_violation: bool = True
     timeout_s: Optional[int] = None
     depends_on: List[str] = field(default_factory=list)
+    # PASS/FAIL policy name (see parsers.POLICIES). None = chosen by stage name.
+    policy: Optional[str] = None
 
 @dataclass
 class Issue:

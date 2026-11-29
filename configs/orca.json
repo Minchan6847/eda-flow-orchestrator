@@ -1,10 +1,34 @@
 {
-  "project_root": "/home/user/Desktop/KDT_CISC/tools_cisc",
+  "project_root": "~/KDT_ORCA/tools_orca",
   "vars": {
     "MCMM": "MCMM_on",
     "TOPO": "topo"
   },
   "env": {},
+  "design": {
+    "name": "ORCA",
+    "title": "ORCA_TOP Physical Implementation Orchestrator",
+    "clock_period_ns": null,
+    "scenarios": [
+      "func_ff_125c",
+      "func_ff_m40c",
+      "func_ss_125c",
+      "func_ss_m40c",
+      "test_ff_125c",
+      "test_ss_125c"
+    ],
+    "icc2_report_vars": {
+      "ICC2_ROUTING": "route_opt-7"
+    },
+    "qor_policy": {
+      "ICC2_ROUTING": {
+        "max_drc_nets": 1
+      }
+    },
+    "sdf_patch": {
+      "enabled": false
+    }
+  },
   "stages": [
     {
       "name": "VCS_RTL",
@@ -167,7 +191,7 @@
       "command": "icc2_shell -f Tcl/6.Routing.tcl",
       "log": "icc2/${MCMM}/${TOPO}/icc2_shell-6.Routing.log",
       "enabled": true,
-      "stop_on_fail": true,
+      "stop_on_fail": false,
       "fail_on_violation": true,
       "depends_on": [
         "ICC2_CTS"
@@ -192,7 +216,7 @@
       "name": "STARRC_ROUTING",
       "tool": "StarRC",
       "cwd": "starrc/STARRC-RM_Q-2019.12-SP4",
-      "command": "StarXtract -clean ./rm_starrc_scripts/6.Routing ./rm_starrc_scripts/star_cmd_gate",
+      "command": "mkdir -p ${MCMM}/${TOPO}/6.Routing/spef && StarXtract -clean ./rm_starrc_scripts/6.Routing ./rm_starrc_scripts/star_cmd_gate",
       "log": "starrc/STARRC-RM_Q-2019.12-SP4/${MCMM}/${TOPO}/6.Routing/starrc.log",
       "enabled": true,
       "stop_on_fail": true,
@@ -203,44 +227,106 @@
       "timeout_s": null
     },
     {
-      "name": "PT_ROUTE_MAX",
+      "name": "PT_ROUTE_func_ff_125c",
       "tool": "PrimeTime",
       "cwd": "pt",
-      "command": "rm -f rm_setup/design_ref_data_path/design_ref_data_path.tcl Tcl/reports_dir_setting/reports_dir_setting.tcl Tcl/min_max_setting/min_max_setting.tcl; cp rm_setup/design_ref_data_path/6.Routing.tcl rm_setup/design_ref_data_path/design_ref_data_path.tcl; cp Tcl/reports_dir_setting/6.Routing.tcl Tcl/reports_dir_setting/reports_dir_setting.tcl; cp Tcl/min_max_setting/enable_max.tcl Tcl/min_max_setting/min_max_setting.tcl; pt_shell -f Tcl/pt.tcl",
-      "log": "pt/${MCMM}/${TOPO}/6.Routing/pt-max.log",
+      "command": "rm -f rm_setup/design_ref_data_path/design_ref_data_path.tcl Tcl/reports_dir_setting/reports_dir_setting.tcl Tcl/scenario_setting/scenario_setting.tcl; cp rm_setup/design_ref_data_path/6.Routing.tcl rm_setup/design_ref_data_path/design_ref_data_path.tcl; cp Tcl/reports_dir_setting/6.Routing.tcl Tcl/reports_dir_setting/reports_dir_setting.tcl; cp Tcl/scenario_setting/scenario-func_ff_125c.tcl Tcl/scenario_setting/scenario_setting.tcl; $PT_HOME/bin/pt_shell -f Tcl/pt.tcl",
+      "log": "pt/${MCMM}/${TOPO}/6.Routing/pt-func_ff_125c.log",
       "enabled": true,
-      "stop_on_fail": true,
+      "stop_on_fail": false,
       "fail_on_violation": true,
       "depends_on": [
         "STARRC_ROUTING"
       ],
-      "timeout_s": null
+      "timeout_s": null,
+      "policy": "pt_route"
     },
     {
-      "name": "PT_ROUTE_MIN",
+      "name": "PT_ROUTE_func_ff_m40c",
       "tool": "PrimeTime",
       "cwd": "pt",
-      "command": "rm -f rm_setup/design_ref_data_path/design_ref_data_path.tcl Tcl/reports_dir_setting/reports_dir_setting.tcl Tcl/min_max_setting/min_max_setting.tcl; cp rm_setup/design_ref_data_path/6.Routing.tcl rm_setup/design_ref_data_path/design_ref_data_path.tcl; cp Tcl/reports_dir_setting/6.Routing.tcl Tcl/reports_dir_setting/reports_dir_setting.tcl; cp Tcl/min_max_setting/enable_min.tcl Tcl/min_max_setting/min_max_setting.tcl; pt_shell -f Tcl/pt.tcl",
-      "log": "pt/${MCMM}/${TOPO}/6.Routing/pt-min.log",
+      "command": "rm -f rm_setup/design_ref_data_path/design_ref_data_path.tcl Tcl/reports_dir_setting/reports_dir_setting.tcl Tcl/scenario_setting/scenario_setting.tcl; cp rm_setup/design_ref_data_path/6.Routing.tcl rm_setup/design_ref_data_path/design_ref_data_path.tcl; cp Tcl/reports_dir_setting/6.Routing.tcl Tcl/reports_dir_setting/reports_dir_setting.tcl; cp Tcl/scenario_setting/scenario-func_ff_m40c.tcl Tcl/scenario_setting/scenario_setting.tcl; $PT_HOME/bin/pt_shell -f Tcl/pt.tcl",
+      "log": "pt/${MCMM}/${TOPO}/6.Routing/pt-func_ff_m40c.log",
       "enabled": true,
-      "stop_on_fail": true,
+      "stop_on_fail": false,
       "fail_on_violation": true,
       "depends_on": [
-        "PT_ROUTE_MAX"
+        "PT_ROUTE_func_ff_125c"
       ],
-      "timeout_s": null
+      "timeout_s": null,
+      "policy": "pt_route"
+    },
+    {
+      "name": "PT_ROUTE_func_ss_125c",
+      "tool": "PrimeTime",
+      "cwd": "pt",
+      "command": "rm -f rm_setup/design_ref_data_path/design_ref_data_path.tcl Tcl/reports_dir_setting/reports_dir_setting.tcl Tcl/scenario_setting/scenario_setting.tcl; cp rm_setup/design_ref_data_path/6.Routing.tcl rm_setup/design_ref_data_path/design_ref_data_path.tcl; cp Tcl/reports_dir_setting/6.Routing.tcl Tcl/reports_dir_setting/reports_dir_setting.tcl; cp Tcl/scenario_setting/scenario-func_ss_125c.tcl Tcl/scenario_setting/scenario_setting.tcl; $PT_HOME/bin/pt_shell -f Tcl/pt.tcl",
+      "log": "pt/${MCMM}/${TOPO}/6.Routing/pt-func_ss_125c.log",
+      "enabled": true,
+      "stop_on_fail": false,
+      "fail_on_violation": true,
+      "depends_on": [
+        "PT_ROUTE_func_ff_m40c"
+      ],
+      "timeout_s": null,
+      "policy": "pt_route"
+    },
+    {
+      "name": "PT_ROUTE_func_ss_m40c",
+      "tool": "PrimeTime",
+      "cwd": "pt",
+      "command": "rm -f rm_setup/design_ref_data_path/design_ref_data_path.tcl Tcl/reports_dir_setting/reports_dir_setting.tcl Tcl/scenario_setting/scenario_setting.tcl; cp rm_setup/design_ref_data_path/6.Routing.tcl rm_setup/design_ref_data_path/design_ref_data_path.tcl; cp Tcl/reports_dir_setting/6.Routing.tcl Tcl/reports_dir_setting/reports_dir_setting.tcl; cp Tcl/scenario_setting/scenario-func_ss_m40c.tcl Tcl/scenario_setting/scenario_setting.tcl; $PT_HOME/bin/pt_shell -f Tcl/pt.tcl",
+      "log": "pt/${MCMM}/${TOPO}/6.Routing/pt-func_ss_m40c.log",
+      "enabled": true,
+      "stop_on_fail": false,
+      "fail_on_violation": true,
+      "depends_on": [
+        "PT_ROUTE_func_ss_125c"
+      ],
+      "timeout_s": null,
+      "policy": "pt_route"
+    },
+    {
+      "name": "PT_ROUTE_test_ff_125c",
+      "tool": "PrimeTime",
+      "cwd": "pt",
+      "command": "rm -f rm_setup/design_ref_data_path/design_ref_data_path.tcl Tcl/reports_dir_setting/reports_dir_setting.tcl Tcl/scenario_setting/scenario_setting.tcl; cp rm_setup/design_ref_data_path/6.Routing.tcl rm_setup/design_ref_data_path/design_ref_data_path.tcl; cp Tcl/reports_dir_setting/6.Routing.tcl Tcl/reports_dir_setting/reports_dir_setting.tcl; cp Tcl/scenario_setting/scenario-test_ff_125c.tcl Tcl/scenario_setting/scenario_setting.tcl; $PT_HOME/bin/pt_shell -f Tcl/pt.tcl",
+      "log": "pt/${MCMM}/${TOPO}/6.Routing/pt-test_ff_125c.log",
+      "enabled": true,
+      "stop_on_fail": false,
+      "fail_on_violation": true,
+      "depends_on": [
+        "PT_ROUTE_func_ss_m40c"
+      ],
+      "timeout_s": null,
+      "policy": "pt_route"
+    },
+    {
+      "name": "PT_ROUTE_test_ss_125c",
+      "tool": "PrimeTime",
+      "cwd": "pt",
+      "command": "rm -f rm_setup/design_ref_data_path/design_ref_data_path.tcl Tcl/reports_dir_setting/reports_dir_setting.tcl Tcl/scenario_setting/scenario_setting.tcl; cp rm_setup/design_ref_data_path/6.Routing.tcl rm_setup/design_ref_data_path/design_ref_data_path.tcl; cp Tcl/reports_dir_setting/6.Routing.tcl Tcl/reports_dir_setting/reports_dir_setting.tcl; cp Tcl/scenario_setting/scenario-test_ss_125c.tcl Tcl/scenario_setting/scenario_setting.tcl; $PT_HOME/bin/pt_shell -f Tcl/pt.tcl",
+      "log": "pt/${MCMM}/${TOPO}/6.Routing/pt-test_ss_125c.log",
+      "enabled": true,
+      "stop_on_fail": false,
+      "fail_on_violation": true,
+      "depends_on": [
+        "PT_ROUTE_test_ff_125c"
+      ],
+      "timeout_s": null,
+      "policy": "pt_route"
     },
     {
       "name": "PT_ECO_DMSA",
       "tool": "PrimeTime",
       "cwd": "pt",
-      "command": "pt_shell -multi_scenario -f Tcl/master_pt.tcl",
+      "command": "$PT_HOME/bin/pt_shell -multi_scenario -f Tcl/master_pt.tcl",
       "log": "pt/${MCMM}/${TOPO}/6.Routing/master_pt.log",
       "enabled": true,
-      "stop_on_fail": true,
+      "stop_on_fail": false,
       "fail_on_violation": true,
       "depends_on": [
-        "PT_ROUTE_MIN"
+        "PT_ROUTE_test_ss_125c"
       ],
       "timeout_s": null
     },
@@ -262,7 +348,7 @@
       "name": "STARRC_POST_ECO",
       "tool": "StarRC",
       "cwd": "starrc/STARRC-RM_Q-2019.12-SP4",
-      "command": "StarXtract -clean ./rm_starrc_scripts/7.PT_ECO ./rm_starrc_scripts/star_cmd_gate",
+      "command": "mkdir -p ${MCMM}/${TOPO}/7.PT_ECO/spef && StarXtract -clean ./rm_starrc_scripts/7.PT_ECO ./rm_starrc_scripts/star_cmd_gate",
       "log": "starrc/STARRC-RM_Q-2019.12-SP4/${MCMM}/${TOPO}/7.PT_ECO/starrc.log",
       "enabled": true,
       "stop_on_fail": true,

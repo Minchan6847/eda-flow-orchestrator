@@ -4,7 +4,8 @@ from pathlib import Path
 from typing import Callable, Dict, List, Optional
 from .models import Stage, StageResult, CycleResult, load_config, save_json
 from .parsers import parse_log_file
-from .sdf_patch import patch_dc_sdf_after_synth
+from .sdf_patch import patch_sdf_after_stage
+from . import design
 from .storage import Store
 
 LineCB = Callable[[str], None]
@@ -14,7 +15,10 @@ class FlowOrchestrator:
     def __init__(self, config_path: Path, work_db: Path):
         self.config_path = config_path
         self.config = load_config(config_path)
-        self.root = Path(self.config.get('project_root','/home/user/Desktop/all_lab_student/tools_cisc')).expanduser()
+        self.design = design.configure(self.config)
+        if 'project_root' not in self.config:
+            raise ValueError(f"{config_path}: 'project_root' is required (the tools_<design> directory)")
+        self.root = Path(self.config['project_root']).expanduser()
         self.store = Store(work_db)
         self.proc: Optional[subprocess.Popen] = None
         self.stop_requested = False
@@ -59,7 +63,13 @@ class FlowOrchestrator:
         tmp.replace(path)
 
     def stages(self) -> List[Stage]:
-        return [Stage(**s) for s in self.config.get('stages', [])]
+        stages = [Stage(**s) for s in self.config.get('stages', [])]
+        names = {s.name for s in stages}
+        for s in stages:
+            unknown = [d for d in s.depends_on if d not in names]
+            if unknown:
+                raise ValueError(f"stage {s.name} depends on unknown stage(s): {unknown}")
+        return stages
 
     def set_root(self, root: str):
         self.root = Path(root).expanduser()
@@ -130,19 +140,19 @@ class FlowOrchestrator:
             except Exception as e:
                 rc = 127; on_line(f"[ORCH_ERROR] {e}\n"); lf.write(f"\n[ORCH_ERROR] {e}\n")
         log_for_parse = parse_path if parse_path.exists() else capture_path
-        status, issues, metrics = parse_log_file(log_for_parse, cycle.cycle_id, stage.name, stage.tool, stage.fail_on_violation)
+        status, issues, metrics = parse_log_file(log_for_parse, cycle.cycle_id, stage.name, stage.tool, stage.fail_on_violation, stage.policy)
         if rc != 0:
             status = 'FAIL'
 
-        # Post-DC SDF normalization for post-synthesis GLS.
-        # This runs only after DC_SYNTH itself completed successfully. It backs
-        # up each SDF as *.org and zeroes the selected min/typ/max slot of
-        # clk_gen1/U1 IOPATH A->Y.
-        if stage.name.upper() == 'DC_SYNTH' and status != 'FAIL':
+        # Optional SDF fix-up for post-synthesis GLS (design.sdf_patch).
+        # Runs only after its stage completed successfully; backs up each SDF
+        # as *.org and zeroes the configured min/typ/max slot of one IOPATH.
+        sdf_cfg = self.design.sdf_patch
+        if sdf_cfg.enabled and stage.name.upper() == sdf_cfg.after_stage.upper() and status != 'FAIL':
             vals = dict(self.config.get('vars', {}))
             mcmm = str(vals.get('MCMM', 'MCMM_on'))
             topo = str(vals.get('TOPO', 'topo'))
-            for patch_result in patch_dc_sdf_after_synth(self.root, mcmm, topo):
+            for patch_result in patch_sdf_after_stage(self.root, sdf_cfg, mcmm, topo):
                 tag = 'SDF_PATCH' if patch_result.patched else 'SDF_PATCH_WARN'
                 on_line(f"[{tag}] {patch_result.message}\n")
 
@@ -204,7 +214,7 @@ class FlowOrchestrator:
                 parse_p = display_p
             if not parse_p.exists():
                 continue
-            status, issues, metrics = parse_log_file(parse_p, cycle_id, stage.name, stage.tool, stage.fail_on_violation)
+            status, issues, metrics = parse_log_file(parse_p, cycle_id, stage.name, stage.tool, stage.fail_on_violation, stage.policy)
             text = ''
             try:
                 text = display_p.read_text(encoding='utf-8', errors='ignore') if display_p.exists() and display_p.is_file() else ''

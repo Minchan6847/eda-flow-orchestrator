@@ -1,0 +1,404 @@
+{
+  "project_root": "~/KDT_CISC/tools_cisc",
+  "vars": {
+    "MCMM": "MCMM_on",
+    "TOPO": "topo"
+  },
+  "env": {},
+  "design": {
+    "name": "CISC",
+    "title": "CISC RTL-to-GDSII Python Orchestrator",
+    "clock_period_ns": 1.4,
+    "scenarios": [
+      "func_0p78v",
+      "func_0p85v",
+      "func_1p05v"
+    ],
+    "icc2_report_vars": {
+      "ICC2_PLACEMENT": "post_place_opt",
+      "ICC2_CTS": "from_final_opto",
+      "ICC2_ROUTING": "route_opt-3",
+      "ICC2_APPLY_PT_ECO": "post_PT_ECO",
+      "ICC2_FILLER": "post_Filler_Insertion"
+    },
+    "qor_policy": {
+      "ICC2_PLACEMENT": {
+        "wns_tolerance_pct": 1.0
+      },
+      "ICC2_CTS": {
+        "wns_tolerance_pct": 0.1
+      },
+      "ICC2_ROUTING": {
+        "wns_tolerance_pct": 0.01,
+        "max_drc_nets": 1
+      }
+    },
+    "sdf_patch": {
+      "enabled": true,
+      "after_stage": "DC_SYNTH",
+      "sdf_dir": "dc/{MCMM}/write/sdf",
+      "file_pattern": "cisc-{TOPO}-{SCENARIO}-2.1.sdf",
+      "instance": "clk_gen1/U1",
+      "from_pin": "A",
+      "to_pin": "Y",
+      "zero_slot": {
+        "func_0p78v": "max",
+        "func_0p85v": "typ",
+        "func_1p05v": "min"
+      }
+    }
+  },
+  "stages": [
+    {
+      "name": "VCS_RTL",
+      "tool": "VCS",
+      "cwd": "vcs",
+      "command": "make clean CASE=rtl OUTROOT=${MCMM}/${TOPO} && make test CASE=rtl OUTROOT=${MCMM}/${TOPO}",
+      "log": "vcs/${MCMM}/${TOPO}/rtl/logs",
+      "enabled": true,
+      "stop_on_fail": true,
+      "fail_on_violation": true,
+      "timeout_s": null,
+      "depends_on": []
+    },
+    {
+      "name": "DC_SYNTH",
+      "tool": "Design Compiler",
+      "cwd": "dc",
+      "command": "dc_shell -topo -f Tcl/dc.tcl",
+      "log": "dc/${MCMM}/dc-${TOPO}.log",
+      "enabled": true,
+      "stop_on_fail": true,
+      "fail_on_violation": false,
+      "depends_on": [
+        "VCS_RTL"
+      ],
+      "timeout_s": null
+    },
+    {
+      "name": "FM_POST_DC",
+      "tool": "Formality",
+      "cwd": "fm",
+      "command": "rm -f Tcl/comparison_target/comparison_target.tcl && cp Tcl/comparison_target/DC.tcl Tcl/comparison_target/comparison_target.tcl && fm_shell -f Tcl/fm.tcl",
+      "log": "fm/${MCMM}/${TOPO}/DC/fm_shell.log",
+      "enabled": true,
+      "stop_on_fail": true,
+      "fail_on_violation": true,
+      "depends_on": [
+        "DC_SYNTH"
+      ],
+      "timeout_s": null
+    },
+    {
+      "name": "VCS_POST_DC_MAX",
+      "tool": "VCS",
+      "cwd": "vcs",
+      "command": "make clean CASE=post_dc_func_0p78v OUTROOT=${MCMM}/${TOPO} && make gate_test CASE=post_dc_func_0p78v OUTROOT=${MCMM}/${TOPO}",
+      "log": "vcs/${MCMM}/${TOPO}/post_dc_func_0p78v/logs",
+      "enabled": true,
+      "stop_on_fail": true,
+      "fail_on_violation": true,
+      "depends_on": [
+        "FM_POST_DC"
+      ],
+      "timeout_s": null
+    },
+    {
+      "name": "VCS_POST_DC_TYP",
+      "tool": "VCS",
+      "cwd": "vcs",
+      "command": "make clean CASE=post_dc_func_0p85v OUTROOT=${MCMM}/${TOPO} && make gate_test CASE=post_dc_func_0p85v OUTROOT=${MCMM}/${TOPO}",
+      "log": "vcs/${MCMM}/${TOPO}/post_dc_func_0p85v/logs",
+      "enabled": true,
+      "stop_on_fail": true,
+      "fail_on_violation": true,
+      "depends_on": [
+        "FM_POST_DC"
+      ],
+      "timeout_s": null
+    },
+    {
+      "name": "VCS_POST_DC_MIN",
+      "tool": "VCS",
+      "cwd": "vcs",
+      "command": "make clean CASE=post_dc_func_1p05v OUTROOT=${MCMM}/${TOPO} && make gate_test CASE=post_dc_func_1p05v OUTROOT=${MCMM}/${TOPO}",
+      "log": "vcs/${MCMM}/${TOPO}/post_dc_func_1p05v/logs",
+      "enabled": true,
+      "stop_on_fail": true,
+      "fail_on_violation": true,
+      "depends_on": [
+        "FM_POST_DC"
+      ],
+      "timeout_s": null
+    },
+    {
+      "name": "ICC2_NDM",
+      "tool": "ICC2_LM",
+      "cwd": "icc2",
+      "command": "icc2_lm_shell -f Tcl/1-2.NDM.tcl",
+      "log": "icc2/${MCMM}/${TOPO}/icc2_shell-1-2.NDM.log",
+      "enabled": true,
+      "stop_on_fail": true,
+      "fail_on_violation": true,
+      "depends_on": [
+        "VCS_POST_DC_MAX",
+        "VCS_POST_DC_TYP",
+        "VCS_POST_DC_MIN"
+      ],
+      "timeout_s": null
+    },
+    {
+      "name": "ICC2_DESIGN_LIBRARY",
+      "tool": "ICC2",
+      "cwd": "icc2",
+      "command": "icc2_shell -f Tcl/2.Design_Library.tcl",
+      "log": "icc2/${MCMM}/${TOPO}/icc2_shell-2.Design_Library.log",
+      "enabled": true,
+      "stop_on_fail": true,
+      "fail_on_violation": true,
+      "depends_on": [
+        "ICC2_NDM"
+      ],
+      "timeout_s": null
+    },
+    {
+      "name": "ICC2_FLOORPLAN",
+      "tool": "ICC2",
+      "cwd": "icc2",
+      "command": "icc2_shell -f Tcl/3.Floorplan.tcl",
+      "log": "icc2/${MCMM}/${TOPO}/icc2_shell-3.Floorplan.log",
+      "enabled": true,
+      "stop_on_fail": true,
+      "fail_on_violation": true,
+      "depends_on": [
+        "ICC2_DESIGN_LIBRARY"
+      ],
+      "timeout_s": null
+    },
+    {
+      "name": "ICC2_PLACEMENT",
+      "tool": "ICC2",
+      "cwd": "icc2",
+      "command": "icc2_shell -f Tcl/4.Placement.tcl",
+      "log": "icc2/${MCMM}/${TOPO}/icc2_shell-4.Placement.log",
+      "enabled": true,
+      "stop_on_fail": true,
+      "fail_on_violation": true,
+      "depends_on": [
+        "ICC2_FLOORPLAN"
+      ],
+      "timeout_s": null
+    },
+    {
+      "name": "ICC2_CTS",
+      "tool": "ICC2",
+      "cwd": "icc2",
+      "command": "icc2_shell -f Tcl/5.CTS.tcl",
+      "log": "icc2/${MCMM}/${TOPO}/icc2_shell-5.CTS.log",
+      "enabled": true,
+      "stop_on_fail": true,
+      "fail_on_violation": true,
+      "depends_on": [
+        "ICC2_PLACEMENT"
+      ],
+      "timeout_s": null
+    },
+    {
+      "name": "ICC2_ROUTING",
+      "tool": "ICC2",
+      "cwd": "icc2",
+      "command": "icc2_shell -f Tcl/6.Routing.tcl",
+      "log": "icc2/${MCMM}/${TOPO}/icc2_shell-6.Routing.log",
+      "enabled": true,
+      "stop_on_fail": true,
+      "fail_on_violation": true,
+      "depends_on": [
+        "ICC2_CTS"
+      ],
+      "timeout_s": null
+    },
+    {
+      "name": "FM_POST_ROUTING",
+      "tool": "Formality",
+      "cwd": "fm",
+      "command": "rm -f Tcl/comparison_target/comparison_target.tcl && cp Tcl/comparison_target/ICC2_6.Routing.tcl Tcl/comparison_target/comparison_target.tcl && fm_shell -f Tcl/fm.tcl",
+      "log": "fm/${MCMM}/${TOPO}/ICC2_6.Routing/fm_shell.log",
+      "enabled": true,
+      "stop_on_fail": true,
+      "fail_on_violation": true,
+      "timeout_s": null,
+      "depends_on": [
+        "ICC2_ROUTING"
+      ]
+    },
+    {
+      "name": "STARRC_ROUTING",
+      "tool": "StarRC",
+      "cwd": "starrc/STARRC-RM_Q-2019.12-SP4",
+      "command": "StarXtract -clean ./rm_starrc_scripts/6.Routing ./rm_starrc_scripts/star_cmd_gate",
+      "log": "starrc/STARRC-RM_Q-2019.12-SP4/${MCMM}/${TOPO}/6.Routing/starrc.log",
+      "enabled": true,
+      "stop_on_fail": true,
+      "fail_on_violation": true,
+      "depends_on": [
+        "FM_POST_ROUTING"
+      ],
+      "timeout_s": null
+    },
+    {
+      "name": "PT_ROUTE_MAX",
+      "tool": "PrimeTime",
+      "cwd": "pt",
+      "command": "rm -f rm_setup/design_ref_data_path/design_ref_data_path.tcl Tcl/reports_dir_setting/reports_dir_setting.tcl Tcl/min_max_setting/min_max_setting.tcl; cp rm_setup/design_ref_data_path/6.Routing.tcl rm_setup/design_ref_data_path/design_ref_data_path.tcl; cp Tcl/reports_dir_setting/6.Routing.tcl Tcl/reports_dir_setting/reports_dir_setting.tcl; cp Tcl/min_max_setting/enable_max.tcl Tcl/min_max_setting/min_max_setting.tcl; pt_shell -f Tcl/pt.tcl",
+      "log": "pt/${MCMM}/${TOPO}/6.Routing/pt-max.log",
+      "enabled": true,
+      "stop_on_fail": true,
+      "fail_on_violation": true,
+      "depends_on": [
+        "STARRC_ROUTING"
+      ],
+      "timeout_s": null
+    },
+    {
+      "name": "PT_ROUTE_MIN",
+      "tool": "PrimeTime",
+      "cwd": "pt",
+      "command": "rm -f rm_setup/design_ref_data_path/design_ref_data_path.tcl Tcl/reports_dir_setting/reports_dir_setting.tcl Tcl/min_max_setting/min_max_setting.tcl; cp rm_setup/design_ref_data_path/6.Routing.tcl rm_setup/design_ref_data_path/design_ref_data_path.tcl; cp Tcl/reports_dir_setting/6.Routing.tcl Tcl/reports_dir_setting/reports_dir_setting.tcl; cp Tcl/min_max_setting/enable_min.tcl Tcl/min_max_setting/min_max_setting.tcl; pt_shell -f Tcl/pt.tcl",
+      "log": "pt/${MCMM}/${TOPO}/6.Routing/pt-min.log",
+      "enabled": true,
+      "stop_on_fail": true,
+      "fail_on_violation": true,
+      "depends_on": [
+        "PT_ROUTE_MAX"
+      ],
+      "timeout_s": null
+    },
+    {
+      "name": "PT_ECO_DMSA",
+      "tool": "PrimeTime",
+      "cwd": "pt",
+      "command": "pt_shell -multi_scenario -f Tcl/master_pt.tcl",
+      "log": "pt/${MCMM}/${TOPO}/6.Routing/master_pt.log",
+      "enabled": true,
+      "stop_on_fail": true,
+      "fail_on_violation": true,
+      "depends_on": [
+        "PT_ROUTE_MIN"
+      ],
+      "timeout_s": null
+    },
+    {
+      "name": "ICC2_APPLY_PT_ECO",
+      "tool": "ICC2",
+      "cwd": "icc2",
+      "command": "icc2_shell -f Tcl/7.PT_ECO.tcl",
+      "log": "icc2/${MCMM}/${TOPO}/icc2_shell-7.PT_ECO.log",
+      "enabled": true,
+      "stop_on_fail": true,
+      "fail_on_violation": true,
+      "depends_on": [
+        "PT_ECO_DMSA"
+      ],
+      "timeout_s": null
+    },
+    {
+      "name": "STARRC_POST_ECO",
+      "tool": "StarRC",
+      "cwd": "starrc/STARRC-RM_Q-2019.12-SP4",
+      "command": "StarXtract -clean ./rm_starrc_scripts/7.PT_ECO ./rm_starrc_scripts/star_cmd_gate",
+      "log": "starrc/STARRC-RM_Q-2019.12-SP4/${MCMM}/${TOPO}/7.PT_ECO/starrc.log",
+      "enabled": true,
+      "stop_on_fail": true,
+      "fail_on_violation": true,
+      "depends_on": [
+        "ICC2_APPLY_PT_ECO"
+      ],
+      "timeout_s": null
+    },
+    {
+      "name": "PT_ECO_MAX",
+      "tool": "PrimeTime",
+      "cwd": "pt",
+      "command": "rm -f rm_setup/design_ref_data_path/design_ref_data_path.tcl Tcl/reports_dir_setting/reports_dir_setting.tcl Tcl/min_max_setting/min_max_setting.tcl; cp rm_setup/design_ref_data_path/7.PT_ECO.tcl rm_setup/design_ref_data_path/design_ref_data_path.tcl; cp Tcl/reports_dir_setting/7.PT_ECO.tcl Tcl/reports_dir_setting/reports_dir_setting.tcl; cp Tcl/min_max_setting/enable_max.tcl Tcl/min_max_setting/min_max_setting.tcl; pt_shell -f Tcl/pt.tcl",
+      "log": "pt/${MCMM}/${TOPO}/7.PT_ECO/pt-max.log",
+      "enabled": true,
+      "stop_on_fail": true,
+      "fail_on_violation": true,
+      "depends_on": [
+        "STARRC_POST_ECO"
+      ],
+      "timeout_s": null
+    },
+    {
+      "name": "PT_ECO_MIN",
+      "tool": "PrimeTime",
+      "cwd": "pt",
+      "command": "rm -f rm_setup/design_ref_data_path/design_ref_data_path.tcl Tcl/reports_dir_setting/reports_dir_setting.tcl Tcl/min_max_setting/min_max_setting.tcl; cp rm_setup/design_ref_data_path/7.PT_ECO.tcl rm_setup/design_ref_data_path/design_ref_data_path.tcl; cp Tcl/reports_dir_setting/7.PT_ECO.tcl Tcl/reports_dir_setting/reports_dir_setting.tcl; cp Tcl/min_max_setting/enable_min.tcl Tcl/min_max_setting/min_max_setting.tcl; pt_shell -f Tcl/pt.tcl",
+      "log": "pt/${MCMM}/${TOPO}/7.PT_ECO/pt-min.log",
+      "enabled": true,
+      "stop_on_fail": true,
+      "fail_on_violation": true,
+      "depends_on": [
+        "PT_ECO_MAX"
+      ],
+      "timeout_s": null
+    },
+    {
+      "name": "FM_POST_ECO",
+      "tool": "Formality",
+      "cwd": "fm",
+      "command": "rm -f Tcl/comparison_target/comparison_target.tcl && cp Tcl/comparison_target/ICC2_7.PT_ECO.tcl Tcl/comparison_target/comparison_target.tcl && fm_shell -f Tcl/fm.tcl",
+      "log": "fm/${MCMM}/${TOPO}/ICC2_7.PT_ECO/fm_shell.log",
+      "enabled": true,
+      "stop_on_fail": true,
+      "fail_on_violation": true,
+      "depends_on": [
+        "PT_ECO_MIN"
+      ],
+      "timeout_s": null
+    },
+    {
+      "name": "VCS_POST_LAYOUT_MAX",
+      "tool": "VCS",
+      "cwd": "vcs",
+      "command": "make clean CASE=post_layout_max OUTROOT=${MCMM}/${TOPO} && make gate_test CASE=post_layout_max OUTROOT=${MCMM}/${TOPO}",
+      "log": "vcs/${MCMM}/${TOPO}/post_layout_max/logs",
+      "enabled": true,
+      "stop_on_fail": true,
+      "fail_on_violation": true,
+      "depends_on": [
+        "FM_POST_ECO"
+      ],
+      "timeout_s": null
+    },
+    {
+      "name": "VCS_POST_LAYOUT_MIN",
+      "tool": "VCS",
+      "cwd": "vcs",
+      "command": "make clean CASE=post_layout_min OUTROOT=${MCMM}/${TOPO} && make gate_test CASE=post_layout_min OUTROOT=${MCMM}/${TOPO}",
+      "log": "vcs/${MCMM}/${TOPO}/post_layout_min/logs",
+      "enabled": true,
+      "stop_on_fail": true,
+      "fail_on_violation": true,
+      "depends_on": [
+        "FM_POST_ECO"
+      ],
+      "timeout_s": null
+    },
+    {
+      "name": "ICC2_FILLER",
+      "tool": "ICC2",
+      "cwd": "icc2",
+      "command": "icc2_shell -f Tcl/8.Filler.tcl",
+      "log": "icc2/${MCMM}/${TOPO}/icc2_shell-8.Filler.log",
+      "enabled": true,
+      "stop_on_fail": true,
+      "fail_on_violation": true,
+      "depends_on": [
+        "VCS_POST_LAYOUT_MAX",
+        "VCS_POST_LAYOUT_MIN"
+      ],
+      "timeout_s": null
+    }
+  ]
+}

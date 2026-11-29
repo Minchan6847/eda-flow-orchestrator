@@ -1,7 +1,7 @@
 from __future__ import annotations
 import re
 from pathlib import Path
-from typing import Dict, Optional
+from typing import Dict, List, Optional, Tuple
 
 PPA_COLUMNS = [
     "DC_SYNTH",
@@ -12,17 +12,12 @@ PPA_COLUMNS = [
     "ICC2_FILLER",
 ]
 
-PPA_METRICS = [
+_BASE_METRICS = [
     "Setup_WNS", "Setup_TNS", "Setup_NVE",
     "Hold_WNS", "Hold_TNS", "Hold_NVE",
     "Logic_DRC", "Cell_Area",
-    "Internal_Power_func_0p78v", "Switching_Power_func_0p78v", "Leakage_Power_func_0p78v", "Total_Power_func_0p78v",
-    "Internal_Power_func_0p85v", "Switching_Power_func_0p85v", "Leakage_Power_func_0p85v", "Total_Power_func_0p85v",
-    "Internal_Power_func_1p05v", "Switching_Power_func_1p05v", "Leakage_Power_func_1p05v", "Total_Power_func_1p05v",
-    "LVt_Count",
 ]
-
-PPA_ROW_LABELS = {
+_BASE_LABELS = {
     "Setup_WNS": "Setup_WNS[ns]",
     "Setup_TNS": "Setup_TNS[ns]",
     "Setup_NVE": "Setup_NVE",
@@ -31,33 +26,56 @@ PPA_ROW_LABELS = {
     "Hold_NVE": "Hold_NVE",
     "Logic_DRC": "Logic_DRC",
     "Cell_Area": "Cell_Area[um2]",
-    "Internal_Power_func_0p78v": "Internal_Power_func_0p78v[uW]",
-    "Switching_Power_func_0p78v": "Switching_Power_func_0p78v[uW]",
-    "Leakage_Power_func_0p78v": "Leakage_Power_func_0p78v[uW]",
-    "Total_Power_func_0p78v": "Total_Power_func_0p78v[uW]",
-    "Internal_Power_func_0p85v": "Internal_Power_func_0p85v[uW]",
-    "Switching_Power_func_0p85v": "Switching_Power_func_0p85v[uW]",
-    "Leakage_Power_func_0p85v": "Leakage_Power_func_0p85v[uW]",
-    "Total_Power_func_0p85v": "Total_Power_func_0p85v[uW]",
-    "Internal_Power_func_1p05v": "Internal_Power_func_1p05v[uW]",
-    "Switching_Power_func_1p05v": "Switching_Power_func_1p05v[uW]",
-    "Leakage_Power_func_1p05v": "Leakage_Power_func_1p05v[uW]",
-    "Total_Power_func_1p05v": "Total_Power_func_1p05v[uW]",
-    "LVt_Count": "LVt_Count[%]",
 }
-PPA_ROWS = [PPA_ROW_LABELS[m] for m in PPA_METRICS]
-LABEL_TO_METRIC = {v: k for k, v in PPA_ROW_LABELS.items()}
+POWER_KINDS = ["Internal_Power", "Switching_Power", "Leakage_Power", "Total_Power"]
 
-SCENARIOS = ["func_0p78v", "func_0p85v", "func_1p05v"]
+# The rows below depend on the design's STA scenarios and are rebuilt by
+# configure().  They are mutated in place so that modules which imported the
+# names (gui, storage) always see the active design.
+PPA_METRICS: List[str] = []
+PPA_ROW_LABELS: Dict[str, str] = {}
+PPA_ROWS: List[str] = []
+LABEL_TO_METRIC: Dict[str, str] = {}
+TOTAL_POWER_ROWS: List[str] = []
+SCENARIOS: List[str] = []
+ICC2_PPA_SOURCES: Dict[str, Tuple[str, str]] = {}
+
+_ICC2_STAGE_DIRS = {
+    "ICC2_PLACEMENT": "4.Placement",
+    "ICC2_CTS": "5.CTS",
+    "ICC2_ROUTING": "6.Routing",
+    "ICC2_APPLY_PT_ECO": "7.PT_ECO",
+    "ICC2_FILLER": "8.Filler",
+}
+
+
+def configure(profile) -> None:
+    """Rebuild scenario-dependent rows and ICC2 report sources for `profile`."""
+    scenarios = list(profile.scenarios)
+    metrics = list(_BASE_METRICS)
+    labels = dict(_BASE_LABELS)
+    for sc in scenarios:
+        for kind in POWER_KINDS:
+            key = f"{kind}_{sc}"
+            metrics.append(key)
+            labels[key] = f"{key}[uW]"
+    metrics.append("LVt_Count")
+    labels["LVt_Count"] = "LVt_Count[%]"
+
+    SCENARIOS[:] = scenarios
+    PPA_METRICS[:] = metrics
+    PPA_ROW_LABELS.clear(); PPA_ROW_LABELS.update(labels)
+    PPA_ROWS[:] = [labels[m] for m in metrics]
+    LABEL_TO_METRIC.clear(); LABEL_TO_METRIC.update({v: k for k, v in labels.items()})
+    TOTAL_POWER_ROWS[:] = [labels[f"Total_Power_{sc}"] for sc in scenarios]
+    ICC2_PPA_SOURCES.clear()
+    for stage, stage_dir in _ICC2_STAGE_DIRS.items():
+        var = profile.report_var(stage)
+        ICC2_PPA_SOURCES[stage] = (f"icc2/{{MCMM}}/{{TOPO}}/{stage_dir}/{var}", var)
+
+
 _FLOAT = r"[-+]?\d+(?:\.\d*)?(?:[eE][-+]?\d+)?"
 
-ICC2_PPA_SOURCES = {
-    "ICC2_PLACEMENT": ("icc2/{MCMM}/{TOPO}/4.Placement/post_place_opt", "post_place_opt"),
-    "ICC2_CTS": ("icc2/{MCMM}/{TOPO}/5.CTS/from_final_opto", "from_final_opto"),
-    "ICC2_ROUTING": ("icc2/{MCMM}/{TOPO}/6.Routing/route_opt-3", "route_opt-3"),
-    "ICC2_APPLY_PT_ECO": ("icc2/{MCMM}/{TOPO}/7.PT_ECO/post_PT_ECO", "post_PT_ECO"),
-    "ICC2_FILLER": ("icc2/{MCMM}/{TOPO}/8.Filler/post_Filler_Insertion", "post_Filler_Insertion"),
-}
 
 
 def blank_table() -> Dict[str, Dict[str, str]]:
@@ -210,8 +228,7 @@ def _parse_power_report(text: str, allow_bc: bool = False) -> Dict[str, str]:
             _value_with_unit_to_uw(tm.group(5), tm.group(6)),
             _value_with_unit_to_uw(tm.group(7), tm.group(8)),
         ]
-        labels = ["Internal_Power", "Switching_Power", "Leakage_Power", "Total_Power"]
-        for label, val in zip(labels, vals):
+        for label, val in zip(POWER_KINDS, vals):
             if val is not None:
                 out[f"{label}_{scenario}"] = _fmt_power_uw(val)
     return out
@@ -260,3 +277,8 @@ def parse_stage_column(root: Path, mcmm: str, topo: str, stage: str) -> Dict[str
     if stage in ICC2_PPA_SOURCES:
         return parse_icc2_column(root, mcmm, topo, stage)
     return {}
+
+
+# Neutral default until FlowOrchestrator activates a design profile.
+from .design import current as _current_profile  # noqa: E402
+configure(_current_profile())

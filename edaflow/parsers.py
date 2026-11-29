@@ -3,6 +3,7 @@ import re
 from pathlib import Path
 from typing import List, Tuple, Optional, Dict
 from .models import Issue, Metric
+from .design import current as _design
 
 FLOAT_RE = r"[-+]?\d+(?:\.\d+)?(?:[eE][-+]?\d+)?"
 
@@ -14,7 +15,9 @@ SUCCESS_RE = re.compile(r"Verification SUCCEEDED|No violations|0 violations|Simu
 
 BENIGN_WARNING_CODES = {"CMD-029", "UITE-136", "SEL-004", "UITE-305", "PTE-003"}
 
-# Errors that are known to be recoverable/irrelevant in this CISC training flow.
+# Errors that are known to be recoverable/irrelevant with the SAED32 training
+# tech and DC->ICC2 hand-off.  Designs can add more via
+# design.extra_ignore_error_patterns in the flow config.
 IGNORE_ERROR_PATTERNS = [
     r"Error:\s+Can.?t use non-metal layer ['\"]?PO['\"]?\.\s+\(PSYN-883\)",
     r"\(PSYN-883\).*non-metal layer ['\"]?PO['\"]?",
@@ -25,6 +28,11 @@ IGNORE_ERROR_PATTERNS = [
     r"Default error view",
 ]
 IGNORE_ERROR_RE = [re.compile(p, re.I) for p in IGNORE_ERROR_PATTERNS]
+
+
+def configure(profile) -> None:
+    """Apply design-specific parser settings (extra ignore patterns)."""
+    IGNORE_ERROR_RE[:] = [re.compile(p, re.I) for p in IGNORE_ERROR_PATTERNS + list(profile.extra_ignore_error_patterns)]
 
 
 def _is_tcl_comment(line: str) -> bool:
@@ -230,6 +238,7 @@ def _proc_report_file(log_path: Path, stage: str, var: str, suffix: str = "repor
 
     proc_report "route_opt-3" writes:
       $MCMM/$TOPO/6.Routing/route_opt-3/route_opt-3-report_qor-summary.rpt
+    (the checkpoint name per stage comes from design.icc2_report_vars)
     """
     return _icc2_stage_root(log_path, stage) / var / f"{var}-{suffix}"
 
@@ -677,10 +686,10 @@ def _check_routes_report(rpt: Path, issues: List[Issue]) -> bool:
 
 def _post_route_check_base(log_path: Path, stage: str) -> Tuple[Path, str]:
     su = stage.upper()
-    if su == "ICC2_ROUTING": return _icc2_stage_root(log_path, stage) / "route_opt-3", "route_opt-3"
-    if su == "ICC2_APPLY_PT_ECO": return _icc2_stage_root(log_path, stage) / "post_PT_ECO", "post_PT_ECO"
-    if su == "ICC2_FILLER": return _icc2_stage_root(log_path, stage) / "post_Filler_Insertion", "post_Filler_Insertion"
-    raise ValueError(stage)
+    if su not in {"ICC2_ROUTING", "ICC2_APPLY_PT_ECO", "ICC2_FILLER"}:
+        raise ValueError(stage)
+    var = _design().report_var(su)
+    return _icc2_stage_root(log_path, stage) / var, var
 
 
 def _apply_post_route_physical_checks(log_path: Path, stage: str, issues: List[Issue]) -> List[str]:
@@ -735,13 +744,13 @@ def _icc2_floorplan_policy(log_path: Path, cycle_id: str, stage: str, tool: str,
 
 def _icc2_placement_policy(log_path: Path, cycle_id: str, stage: str, tool: str, issues: List[Issue], metrics: List[Metric], text: str):
     soft = _stage_common_pnr_issues(log_path, text, issues, stage, require_ems=True)
-    _check_mv_design_report(_icc2_stage_root(log_path, stage) / "post_place_opt" / "post_place_opt-check_mv_design.rpt", soft)
+    var = _design().report_var("ICC2_PLACEMENT")
+    _check_mv_design_report(_icc2_stage_root(log_path, stage) / var / f"{var}-check_mv_design.rpt", soft)
     # Keep actual hard tool errors hard. Only VIOLATED was demoted.
     hard = _hard_errors(soft)
     if hard:
         return "FAIL", soft, metrics
 
-    var = "post_place_opt"
     report_name = f"{var}-report_qor-summary.rpt"
     rpt = _proc_report_qor_path(log_path, stage, var)
     if not rpt:
@@ -755,11 +764,11 @@ def _icc2_placement_policy(log_path: Path, cycle_id: str, stage: str, tool: str,
         soft.append(Issue("WARN", "placement_drc", 0, f"{stage}: Nets with DRC Violations = {ndrc} in {rpt}; accepted at placement stage."))
 
     setup = design.get("setup")
-    threshold = -0.014  # 1% of 1.4 ns
+    threshold = _design().wns_threshold("ICC2_PLACEMENT")   # e.g. 1 % of the clock period
     if setup is None:
         soft.append(Issue("ERROR", "placement_qor_parse", 0, f"{stage}: Design Setup row not found in {rpt}"))
         return "FAIL", soft, metrics
-    if setup["wns"] < threshold:
+    if threshold is not None and setup["wns"] < threshold:
         soft.append(Issue("ERROR", "placement_setup_wns", 0, f"{stage}: Design Setup WNS {setup['wns']:.6f} ns < {threshold:.6f} ns in {rpt}"))
         return "FAIL", soft, metrics
     return "PASS", soft, metrics
@@ -767,12 +776,12 @@ def _icc2_placement_policy(log_path: Path, cycle_id: str, stage: str, tool: str,
 
 def _icc2_cts_policy(log_path: Path, cycle_id: str, stage: str, tool: str, issues: List[Issue], metrics: List[Metric], text: str):
     soft = _stage_common_pnr_issues(log_path, text, issues, stage, require_ems=True)
-    _check_mv_design_report(_icc2_stage_root(log_path, stage) / "from_final_opto" / "from_final_opto-check_mv_design.rpt", soft)
+    var = _design().report_var("ICC2_CTS")
+    _check_mv_design_report(_icc2_stage_root(log_path, stage) / var / f"{var}-check_mv_design.rpt", soft)
     hard = _hard_errors(soft)
     if hard:
         return "FAIL", soft, metrics
 
-    var = "from_final_opto"
     report_name = f"{var}-report_qor-summary.rpt"
     rpt = _proc_report_qor_path(log_path, stage, var)
     if not rpt:
@@ -785,13 +794,13 @@ def _icc2_cts_policy(log_path: Path, cycle_id: str, stage: str, tool: str, issue
     if ndrc is not None and ndrc > 0:
         soft.append(Issue("WARN", "cts_drc", 0, f"{stage}: Nets with DRC Violations = {ndrc} in {rpt}; accepted at CTS stage."))
 
-    threshold = -0.0014  # 0.1% of 1.4 ns
+    threshold = _design().wns_threshold("ICC2_CTS")   # e.g. 0.1 % of the clock period
     bad = []
     for typ in ("setup", "hold"):
         row = design.get(typ)
         if row is None:
             bad.append(f"Design {typ.title()} row missing")
-        elif row["wns"] < threshold:
+        elif threshold is not None and row["wns"] < threshold:
             bad.append(f"Design {typ.title()} WNS {row['wns']:.6f} ns < {threshold:.6f} ns")
     if bad:
         soft.append(Issue("ERROR", "cts_qor_policy", 0, f"{stage}: " + "; ".join(bad) + f" in {rpt}"))
@@ -806,7 +815,7 @@ def _icc2_routing_policy(log_path: Path, cycle_id: str, stage: str, tool: str, i
     if hard:
         return "FAIL", soft, metrics
 
-    var = "route_opt-3"
+    var = _design().report_var("ICC2_ROUTING")
     report_name = f"{var}-report_qor-summary.rpt"
     rpt = _proc_report_qor_path(log_path, stage, var)
     if not rpt:
@@ -816,18 +825,19 @@ def _icc2_routing_policy(log_path: Path, cycle_id: str, stage: str, tool: str, i
 
     rpt_text = read_text(rpt)
     design, _, ndrc = _add_qor_metrics(metrics, cycle_id, stage, tool, rpt, rpt_text)
-    threshold = -0.00014  # 0.01% of 1.4 ns
+    threshold = _design().wns_threshold("ICC2_ROUTING")   # e.g. 0.01 % of the clock period
+    max_drc = _design().max_drc_nets("ICC2_ROUTING", default=1)
     bad = []
     for typ in ("setup", "hold"):
         row = design.get(typ)
         if row is None:
             bad.append(f"Design {typ.title()} row missing")
-        elif row["wns"] < threshold:
+        elif threshold is not None and row["wns"] < threshold:
             bad.append(f"Design {typ.title()} WNS {row['wns']:.6f} ns < {threshold:.6f} ns")
     if ndrc is None:
         bad.append("Nets with DRC Violations missing")
-    elif ndrc > 1:
-        bad.append(f"Nets with DRC Violations {ndrc} > 1")
+    elif ndrc > max_drc:
+        bad.append(f"Nets with DRC Violations {ndrc} > {max_drc}")
     if bad:
         soft.append(Issue("ERROR", "routing_qor_policy", 0, f"{stage}: " + "; ".join(bad) + f" in {rpt}"))
         return "FAIL", soft, metrics
@@ -878,7 +888,7 @@ def _icc2_apply_pt_eco_policy(log_path: Path, cycle_id: str, stage: str, tool: s
     """
     soft = _demote_violated_errors(issues)
     _apply_post_route_physical_checks(log_path, stage, soft)
-    _require_clean_design_qor(log_path, cycle_id, stage, tool, soft, metrics, "post_PT_ECO")
+    _require_clean_design_qor(log_path, cycle_id, stage, tool, soft, metrics, _design().report_var("ICC2_APPLY_PT_ECO"))
     return ("FAIL" if _hard_errors(soft) else "PASS"), soft, metrics
 
 
@@ -986,35 +996,58 @@ def _icc2_filler_policy(log_path: Path, cycle_id: str, stage: str, tool: str, is
     """
     soft = _demote_violated_errors(issues)
     _apply_post_route_physical_checks(log_path, stage, soft)
-    _require_clean_design_qor(log_path, cycle_id, stage, tool, soft, metrics, "post_Filler_Insertion")
+    _require_clean_design_qor(log_path, cycle_id, stage, tool, soft, metrics, _design().report_var("ICC2_FILLER"))
     return ("FAIL" if _hard_errors(soft) else "PASS"), soft, metrics
 
 
-def parse_log_file(path: Path, cycle_id: str, stage: str, tool: str, fail_on_violation=True):
+# Stage-specific PASS/FAIL policies.  A stage picks one either explicitly
+# (`"policy": "pt_route"` in the flow config) or by its name, so designs with
+# extra STA corners such as PT_ROUTE_func_ss_125c can reuse the same policy.
+POLICIES = {
+    "icc2_design_library": _icc2_design_library_policy,
+    "icc2_floorplan": _icc2_floorplan_policy,
+    "icc2_placement": _icc2_placement_policy,
+    "icc2_cts": _icc2_cts_policy,
+    "icc2_routing": _icc2_routing_policy,
+    "icc2_apply_pt_eco": _icc2_apply_pt_eco_policy,
+    "pt_route": _pt_route_policy,
+    "pt_eco_dmsa": _pt_eco_dmsa_policy,
+    "pt_eco_max_min": _pt_eco_max_min_policy,
+    "icc2_filler": _icc2_filler_policy,
+}
+
+_POLICY_BY_STAGE_NAME = {
+    "ICC2_DESIGN_LIBRARY": "icc2_design_library",
+    "ICC2_FLOORPLAN": "icc2_floorplan",
+    "ICC2_PLACEMENT": "icc2_placement",
+    "ICC2_CTS": "icc2_cts",
+    "ICC2_ROUTING": "icc2_routing",
+    "ICC2_APPLY_PT_ECO": "icc2_apply_pt_eco",
+    "PT_ROUTE_MAX": "pt_route",
+    "PT_ROUTE_MIN": "pt_route",
+    "PT_ECO_DMSA": "pt_eco_dmsa",
+    "PT_ECO_MAX": "pt_eco_max_min",
+    "PT_ECO_MIN": "pt_eco_max_min",
+    "ICC2_FILLER": "icc2_filler",
+}
+
+
+def resolve_policy(stage: str, policy: Optional[str] = None) -> Optional[str]:
+    if policy:
+        if policy not in POLICIES:
+            raise ValueError(f"unknown stage policy '{policy}' for {stage}; choose from {sorted(POLICIES)}")
+        return policy
+    return _POLICY_BY_STAGE_NAME.get(stage.upper())
+
+
+def parse_log_file(path: Path, cycle_id: str, stage: str, tool: str, fail_on_violation=True, policy: Optional[str] = None):
     text = read_text(path)
     status, issues = classify_log(text, tool, fail_on_violation)
     metrics = parse_metrics(text, cycle_id, stage, tool, str(path))
     su = stage.upper()
     if tool.lower().startswith("formality") or su.startswith("FM_"):
         status, issues = _formality_policy(stage, issues, text)
-    if su == "ICC2_DESIGN_LIBRARY":
-        status, issues, metrics = _icc2_design_library_policy(path, cycle_id, stage, tool, issues, metrics, text)
-    elif su == "ICC2_FLOORPLAN":
-        status, issues, metrics = _icc2_floorplan_policy(path, cycle_id, stage, tool, issues, metrics, text)
-    elif su == "ICC2_PLACEMENT":
-        status, issues, metrics = _icc2_placement_policy(path, cycle_id, stage, tool, issues, metrics, text)
-    elif su == "ICC2_CTS":
-        status, issues, metrics = _icc2_cts_policy(path, cycle_id, stage, tool, issues, metrics, text)
-    elif su == "ICC2_ROUTING":
-        status, issues, metrics = _icc2_routing_policy(path, cycle_id, stage, tool, issues, metrics, text)
-    elif su == "ICC2_APPLY_PT_ECO":
-        status, issues, metrics = _icc2_apply_pt_eco_policy(path, cycle_id, stage, tool, issues, metrics, text)
-    elif su in {"PT_ROUTE_MAX", "PT_ROUTE_MIN"}:
-        status, issues, metrics = _pt_route_policy(path, cycle_id, stage, tool, issues, metrics, text)
-    elif su == "PT_ECO_DMSA":
-        status, issues, metrics = _pt_eco_dmsa_policy(path, cycle_id, stage, tool, issues, metrics, text)
-    elif su in {"PT_ECO_MAX", "PT_ECO_MIN"}:
-        status, issues, metrics = _pt_eco_max_min_policy(path, cycle_id, stage, tool, issues, metrics, text)
-    elif su == "ICC2_FILLER":
-        status, issues, metrics = _icc2_filler_policy(path, cycle_id, stage, tool, issues, metrics, text)
+    name = resolve_policy(stage, policy)
+    if name:
+        status, issues, metrics = POLICIES[name](path, cycle_id, stage, tool, issues, metrics, text)
     return status, _errors_first(issues), metrics
